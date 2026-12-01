@@ -272,12 +272,25 @@ void MainWindow::paintPreview()
  dc.Clear();
  const wxSize area = preview_->GetClientSize();
  if (!image_.IsOk()) {
-  wxString hint = "New snip captures your screen.\nDrag a rectangle, then paste or save the result.";
-  const wxString keys = platform::shortcutNames();
-  if (!keys.empty()) hint += "\n\nShortcut: " + keys;
+  // Three plain steps; the first key is the one to remember, the rest work too.
+  wxArrayString keys = wxSplit(platform::shortcutNames(), '/');
+  for (auto& k : keys) k.Trim().Trim(false);
+  wxString hint;
+  if (keys.empty()) hint = "1.  Click New.";
+  else {
+   hint = "1.  Press " + keys[0] + " in any app.";
+   if (keys.size() > 1) {
+    wxString others;
+    for (size_t i = 1; i < keys.size(); ++i) others += (i > 1 ? ", " : "") + keys[i];
+    hint += "\n     (" + others + (keys.size() > 2 ? " also work.)" : " also works.)");
+   }
+  }
+  hint += "\n2.  Drag a box around what you want.\n3.  Paste it with Ctrl+V. It is already copied.";
   dc.SetFont(preview_->GetFont());
   dc.SetTextForeground(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
-  dc.DrawLabel(hint, wxRect(area), wxALIGN_CENTER);
+  // The block sits in the middle with its lines left-aligned, so the numbers line up.
+  const wxSize text = dc.GetMultiLineTextExtent(hint);
+  dc.DrawText(hint, std::max(0, (area.x - text.x) / 2), std::max(0, (area.y - text.y) / 2));
   return;
  }
  const int pad = FromDIP(8);

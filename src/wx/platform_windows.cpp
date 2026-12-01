@@ -167,7 +167,7 @@ void startShortcuts(std::function<void()> snip, std::function<void()> show)
   if (old) setStartup(true);
  }
 
- if (InstallCaptureKeyboardHook()) g_names = "PrtScn / Win+Shift+S";
+ if (InstallCaptureKeyboardHook()) g_names = "Win+Shift+S / PrtScn";
  else if (RegisterHotKey(g_host, 1, MOD_NOREPEAT, VK_SNAPSHOT)) g_names = "PrtScn";
  if (RegisterHotKey(g_host, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S')) {
   if (!g_names.empty()) g_names += " / ";

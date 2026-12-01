@@ -55,7 +55,7 @@ namespace platform {
 bool otherInstance(const wxString& command);
 void startShortcuts(std::function<void()> snip, std::function<void()> show);
 void stopShortcuts();
-wxString shortcutNames();   // "PrtScn / Win+Shift+S", empty when none are registered
+wxString shortcutNames();   // "Win+Shift+S / PrtScn", main key first; empty when none are registered
 // Linux: ask the GlobalShortcuts portal for a capture key; progress goes to status.
 bool canSetupShortcut();
 void setupShortcut(std::function<void(const wxString&)> status);
