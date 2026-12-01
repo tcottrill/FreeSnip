@@ -43,20 +43,25 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
  return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// Only intercept Win+Shift+S when RegisterHotKey cannot claim it.
+// PrtScn and Win+Shift+S belong to Windows' own Snipping Tool: Win+Shift+S cannot be
+// registered at all, and PrtScn registers but Windows takes the key before WM_HOTKEY
+// ("Use the Print screen key to open screen capture"). A low-level hook sees both
+// first, in every application, and swallows them.
 // Keep this callback quick: capture work runs later on the main message loop.
 LRESULT CALLBACK CaptureKeyboardProc(int code, WPARAM wp, LPARAM lp)
 {
  if (code == HC_ACTION) {
   const auto* key = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
-  if (key->vkCode == 'S') {
+  if (key->vkCode == 'S' || key->vkCode == VK_SNAPSHOT) {
    const bool down = wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN;
    const bool up = wp == WM_KEYUP || wp == WM_SYSKEYUP;
    if (up && g_shortcutHeld) { g_shortcutHeld = false; return 1; }
    const bool win = (GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000);
    const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-   const bool extra = (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000);
-   if (down && (g_shortcutHeld || (win && shift && !extra))) {
+   const bool ctrlAlt = (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000);
+   // Alt+PrtScn, Win+PrtScn and the rest stay with Windows.
+   const bool shortcut = key->vkCode == 'S' ? win && shift && !ctrlAlt : !win && !shift && !ctrlAlt;
+   if (down && (g_shortcutHeld || shortcut)) {
     if (!g_shortcutHeld) PostMessageW(g_host, WM_APP_SNIP, 0, 0);
     g_shortcutHeld = true;
     return 1;
@@ -162,19 +167,11 @@ void startShortcuts(std::function<void()> snip, std::function<void()> show)
   if (old) setStartup(true);
  }
 
- struct Hk { UINT mod, vk; const wchar_t* name; };
- const Hk hks[] = {
-  { 0, VK_SNAPSHOT, L"PrtScn" },
-  { MOD_WIN | MOD_SHIFT, 'S', L"Win+Shift+S" },
-  { MOD_CONTROL | MOD_ALT, 'S', L"Ctrl+Alt+S" },
- };
- for (int i = 0; i < static_cast<int>(std::size(hks)); ++i) {
-  bool available = RegisterHotKey(g_host, i + 1, hks[i].mod | MOD_NOREPEAT, hks[i].vk) != FALSE;
-  if (!available && hks[i].mod == (MOD_WIN | MOD_SHIFT)) available = InstallCaptureKeyboardHook();
-  if (available) {
-   if (!g_names.empty()) g_names += " / ";
-   g_names += hks[i].name;
-  }
+ if (InstallCaptureKeyboardHook()) g_names = "PrtScn / Win+Shift+S";
+ else if (RegisterHotKey(g_host, 1, MOD_NOREPEAT, VK_SNAPSHOT)) g_names = "PrtScn";
+ if (RegisterHotKey(g_host, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S')) {
+  if (!g_names.empty()) g_names += " / ";
+  g_names += "Ctrl+Alt+S";
  }
 }
 
@@ -401,9 +398,21 @@ void instantWindow(wxTopLevelWindow* window)
  DwmSetWindowAttribute(static_cast<HWND>(window->GetHWND()), DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof(off));
 }
 
+// A shortcut seen by the keyboard hook (unlike WM_HOTKEY) does not give this
+// process the right to take the foreground, so the overlay would show without
+// keyboard focus. Sharing input state with the foreground thread lifts that.
 void bringToFront(wxTopLevelWindow* window)
 {
- SetForegroundWindow(static_cast<HWND>(window->GetHWND()));
+ const HWND hwnd = static_cast<HWND>(window->GetHWND());
+ if (SetForegroundWindow(hwnd) && GetForegroundWindow() == hwnd) return;
+ const DWORD self = GetCurrentThreadId();
+ const HWND current = GetForegroundWindow();
+ const DWORD other = current ? GetWindowThreadProcessId(current, nullptr) : 0;
+ const bool attached = other && other != self && AttachThreadInput(self, other, TRUE);
+ BringWindowToTop(hwnd);
+ SetForegroundWindow(hwnd);
+ SetFocus(hwnd);
+ if (attached) AttachThreadInput(self, other, FALSE);
 }
 
 }
